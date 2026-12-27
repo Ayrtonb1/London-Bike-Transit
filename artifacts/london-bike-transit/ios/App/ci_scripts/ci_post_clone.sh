@@ -19,7 +19,7 @@ node --version
 npm --version
 
 # Install pnpm (corepack was removed from Node.js 23+)
-npm install -g pnpm@9
+npm install -g pnpm@10.34.10
 pnpm --version
 
 cd "$CI_PRIMARY_REPOSITORY_PATH"
@@ -37,7 +37,16 @@ sed -i '' '/CapacitorKeyboard/d'     "$PACKAGE_SWIFT"
 echo "=== Package.swift ==="
 cat "$PACKAGE_SWIFT"
 
-# Install workspace dependencies
+# The hosted workspace excludes most platform binaries. Restore the ones
+# needed to build the web bundle on Apple silicon workers.
+if [ "$(node -p process.arch)" = "arm64" ]; then
+    sed -i '' \
+        -e '/"esbuild>@esbuild\/darwin-arm64": "-"/d' \
+        -e '/"lightningcss>lightningcss-darwin-arm64": "-"/d' \
+        -e '/"@tailwindcss\/oxide>@tailwindcss\/oxide-darwin-arm64": "-"/d' \
+        -e '/"rollup>@rollup\/rollup-darwin-arm64": "-"/d' \
+        pnpm-workspace.yaml
+fi
 pnpm install --no-frozen-lockfile
 
 # Build the web app — set iOS env vars explicitly so PORT is not required
