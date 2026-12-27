@@ -67,7 +67,7 @@ export function SearchBox({ placeholder, onSelect, value }: SearchBoxProps) {
             setIsOpen(true);
           }}
           onFocus={() => setIsOpen(true)}
-          className="pl-10 h-12 bg-background border-border text-lg shadow-sm"
+          className="h-12 rounded-xl border-border bg-muted/35 pl-10 text-base shadow-none"
         />
       </div>
 
