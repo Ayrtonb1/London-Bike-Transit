@@ -13,7 +13,7 @@ import {
   type PlanningTime,
 } from "@/lib/transit";
 import { getPeakStatus } from "@/lib/bikeRules";
-import { Bike, Compass, Clock, AlertTriangle, Navigation, ChevronLeft, LocateFixed, Loader2, Lock, Info } from "lucide-react";
+import { Bike, MapPin, Clock, AlertTriangle, Navigation, ChevronLeft, LocateFixed, Loader2, Lock, Info } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { getCurrentLocation, hapticTap, hapticSuccess } from "@/lib/native";
 
@@ -188,8 +188,7 @@ export default function Home() {
 
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden bg-background font-sans md:flex">
-      {/* ── Map — always absolutely fills the screen on mobile so Leaflet can
-           measure a real container; on desktop becomes a flex-1 sidebar partner */}
+      {/* Keep the map mounted while switching between the planner and route overview. */}
       <div className="absolute inset-0 md:static md:flex-1 md:order-last">
         <Map
           fromPlace={fromPlace}
@@ -200,39 +199,41 @@ export default function Home() {
         {/* Mobile-only: "Routes" back button overlaid on the map */}
         <button
           onClick={() => setMobileTab("routes")}
-          className={`md:hidden absolute top-4 left-4 z-[1000] bg-white text-foreground shadow-lg rounded-full pl-3 pr-4 py-2 text-sm font-semibold flex items-center gap-1 border border-border/30 active:opacity-70 transition-opacity ${
+          className={`md:hidden absolute left-4 top-[max(1rem,env(safe-area-inset-top))] z-10 bg-card text-card-foreground shadow-md rounded-full pl-3 pr-4 min-h-11 text-sm font-semibold items-center gap-1 border border-border active:opacity-70 ${
             mobileTab === "map" ? "flex" : "hidden"
           }`}
         >
           <ChevronLeft className="w-4 h-4" />
           Routes
         </button>
+        {mobileTab === "map" && selectedJourney && (
+          <div className="pointer-events-none absolute inset-x-4 bottom-[max(2.75rem,calc(env(safe-area-inset-bottom)+1rem))] z-10 rounded-2xl border border-border bg-card px-4 py-3 text-card-foreground shadow-lg md:hidden">
+            <p className="font-semibold tabular-nums">{selectedJourney.totalDurationMinutes} min</p>
+            <p className="text-sm text-muted-foreground">{selectedJourney.summary}</p>
+          </div>
+        )}
       </div>
 
-      {/* ── Routes panel — slides over the map on mobile; fixed sidebar on desktop.
-           Uses translate instead of display:none so the map stays mounted & sized. */}
+      {/* The planner is a bottom sheet on phones and a sidebar on desktop. */}
       <div
-        className={`absolute inset-0 z-20 flex flex-col w-full
-          md:static md:z-auto md:w-[420px] md:min-w-[420px] md:h-[100dvh] md:shrink-0
-          border-r border-border bg-card shadow-2xl
-          transition-transform duration-300 ease-in-out
-          ${mobileTab === "map" ? "translate-x-full md:translate-x-0" : "translate-x-0"}`}
+        className={`absolute inset-x-0 bottom-0 z-20 flex h-[min(82dvh,calc(100dvh-3rem))] w-full flex-col overflow-y-auto rounded-t-[1.75rem] border-t border-border bg-card shadow-[0_-8px_32px_rgba(15,35,28,0.12)]
+          md:static md:z-auto md:h-[100dvh] md:w-[400px] md:shrink-0 md:rounded-none md:border-r md:border-t-0 md:shadow-none
+          ${mobileTab === "map" ? "invisible md:visible" : "visible"}`}
       >
         {/* Header */}
-        <div className="p-6 pb-4 border-b border-border bg-background">
-          <div className="flex items-center gap-3 mb-5">
-            <div className="w-10 h-10 rounded-xl bg-primary text-primary-foreground flex items-center justify-center">
-              <Bike className="w-6 h-6" />
+        <div className="shrink-0 px-5 pb-4 pt-4 md:px-6 md:pt-6">
+          <div className="mb-3 flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center">
+              <Bike className="h-5 w-5" />
             </div>
             <div>
               <h1 className="text-xl font-bold tracking-tight">Navelo</h1>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">London Edition</p>
             </div>
           </div>
 
           {/* Peak/Off-peak indicator — reflects planned time when set */}
           <div
-            className={`flex items-center gap-2 px-3 py-2 rounded-lg mb-4 text-xs font-medium ${
+            className={`flex items-center gap-2 px-3 py-2 rounded-xl mb-3 text-xs font-medium ${
               displayPeakStatus.isPeak
                 ? "bg-amber-50 text-amber-800 border border-amber-200"
                 : "bg-green-50 text-green-800 border border-green-200"
@@ -258,7 +259,12 @@ export default function Home() {
           </div>
 
           {/* Search inputs */}
-          <div className="space-y-2.5">
+          <div className="relative space-y-2 pl-7">
+            <div aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 top-0 flex w-5 flex-col items-center py-[1.05rem] text-primary">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full border-2 border-current" />
+              <span className="my-1 w-px flex-1 border-l border-dashed border-current opacity-40" />
+              <MapPin className="h-4 w-4 shrink-0" />
+            </div>
             <div className="flex gap-2 items-stretch">
               <div className="flex-1 min-w-0">
                 <SearchBox
@@ -297,12 +303,12 @@ export default function Home() {
 
           {/* Departure / arrival time picker */}
           <div className="mt-3">
-            <div className="flex bg-muted rounded-lg p-0.5 gap-0.5 text-xs">
+            <div className="flex gap-1 rounded-full bg-muted/60 p-1 text-xs">
               {(["now", "depart", "arrive"] as const).map((m) => (
                 <button
                   key={m}
                   onClick={() => setTimeMode(m)}
-                  className={`flex-1 py-1.5 rounded-md font-medium transition-all ${
+                  className={`flex-1 rounded-full py-2 font-medium transition-all ${
                     timeMode === m
                       ? "bg-background text-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
@@ -333,7 +339,7 @@ export default function Home() {
         </div>
 
         {/* Lock bike toggle */}
-        <div className="px-5 pb-3 pt-1 border-t border-border bg-background">
+        <div className="shrink-0 border-t border-border px-5 py-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <Lock className={`w-3.5 h-3.5 ${lockBike ? "text-primary" : "text-muted-foreground"}`} />
@@ -376,19 +382,15 @@ export default function Home() {
           )}
         </div>
 
-        <ScrollArea className="flex-1 bg-muted/30">
-          <div className="p-5 space-y-4">
+        <ScrollArea className="min-h-36 flex-1 bg-muted/25">
+          <div className="space-y-4 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
             {/* Bike rules reference — always visible */}
             <BikeRulesPanel />
 
             {/* Empty state */}
             {!shouldPlanRoute && (
-              <div className="flex flex-col items-center justify-center text-center p-6 text-muted-foreground mt-4">
-                <div className="w-14 h-14 rounded-2xl bg-muted flex items-center justify-center mb-3">
-                  <Compass className="w-7 h-7 opacity-50" />
-                </div>
-                <p className="font-medium text-base text-foreground">Where to next?</p>
-                <p className="text-sm mt-1">Enter your start and end points to see routes with cycling instead of walking.</p>
+              <div className="px-1 py-2 text-muted-foreground">
+                <p className="text-sm">Enter a start and destination to compare cycling and public transport routes.</p>
               </div>
             )}
 
@@ -427,8 +429,8 @@ export default function Home() {
                 ) : (
                   <>
                     <div className="flex items-center justify-between">
-                      <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                        Viable routes
+                      <h2 className="text-base font-semibold text-foreground">
+                        Route options
                       </h2>
                       <span className="text-xs text-muted-foreground">
                         {routeData.journeys.length} option{routeData.journeys.length !== 1 ? "s" : ""}
@@ -469,13 +471,13 @@ export default function Home() {
 
         {/* Mobile-only: "View on map" sticky button — shown when a journey is selected */}
         {selectedJourney && (
-          <div className="md:hidden border-t border-border bg-background p-3 shrink-0">
+          <div className="shrink-0 border-t border-border bg-card px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
             <button
               onClick={() => {
                 void hapticTap();
                 setMobileTab("map");
               }}
-              className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground rounded-xl py-3 text-sm font-bold shadow-sm active:opacity-80 transition-opacity"
+              className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground rounded-full py-3 text-sm font-semibold shadow-sm active:opacity-80 transition-opacity"
             >
               <Navigation className="w-4 h-4" />
               View on map
