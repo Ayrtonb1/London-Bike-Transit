@@ -109,9 +109,9 @@ export function JourneyCard({ journey, isSelected, onClick, cycleOnlyMinutes }: 
 
   return (
     <div
-      className={`rounded-xl border transition-all cursor-pointer ${
+      className={`rounded-2xl border transition-colors cursor-pointer ${
         isSelected
-          ? "border-primary bg-primary/5 shadow-md"
+          ? "border-primary/65 bg-card ring-1 ring-primary/20"
           : hasBan
           ? "border-red-200 bg-red-50/30 hover:border-red-300"
           : hasRestrictions
@@ -124,7 +124,7 @@ export function JourneyCard({ journey, isSelected, onClick, cycleOnlyMinutes }: 
         <div className="flex justify-between items-start mb-3">
           <div>
             <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-bold tracking-tight">
+              <span className="text-3xl font-semibold tracking-tight tabular-nums">
                 {journey.totalDurationMinutes}
               </span>
               <span className="text-muted-foreground font-medium">min</span>
