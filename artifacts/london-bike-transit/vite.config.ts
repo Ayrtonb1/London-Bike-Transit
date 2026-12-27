@@ -143,6 +143,14 @@ export default defineConfig({
     port,
     host: "0.0.0.0",
     allowedHosts: true,
+    // Local Vite serves the web app without the deployment's API router.
+    proxy: {
+      "^/api/tfl/": {
+        target: "https://api.tfl.gov.uk",
+        changeOrigin: true,
+        rewrite: (requestPath) => requestPath.replace(/^\/api\/tfl/, ""),
+      },
+    },
     fs: {
       strict: true,
       deny: ["**/.*"],
