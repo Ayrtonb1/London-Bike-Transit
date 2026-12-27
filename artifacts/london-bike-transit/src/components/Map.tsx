@@ -1,3 +1,4 @@
+import { getOvergroundColor } from "@/lib/overgroundColors";
 import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -19,11 +20,11 @@ const TUBE_COLORS: Record<string, string> = {
   "waterloo-city": "#95CDBA",
 };
 
-function getLegColor(mode: string, lineId?: string): string {
+function getLegColor(mode: string, lineId?: string, lineName?: string): string {
   if (mode === "cycle") return "#1db954";
   if (mode === "tube" && lineId && TUBE_COLORS[lineId]) return TUBE_COLORS[lineId];
   if (mode === "bus") return "#dc2626";
-  if (mode === "overground") return "#ea580c";
+  if (mode === "overground") return getOvergroundColor(lineId, lineName);
   if (mode === "elizabeth-line") return "#9333ea";
   if (mode === "dlr") return "#0d9488";
   if (mode === "national-rail") return "#57534e";
@@ -145,7 +146,7 @@ export function Map({ fromPlace, toPlace, selectedJourney, isVisible = true }: M
       if (selectedJourney) {
         selectedJourney.legs.forEach((leg, i) => {
           if (leg.fromLat == null || leg.fromLon == null || leg.toLat == null || leg.toLon == null) return;
-          const color = getLegColor(leg.mode, leg.lineId);
+          const color = getLegColor(leg.mode, leg.lineId, leg.lineName);
           const isCycle = leg.mode === "cycle";
           const sourceId = `route-${i}-src`;
           const casingId = `route-${i}-casing`;
@@ -221,7 +222,7 @@ export function Map({ fromPlace, toPlace, selectedJourney, isVisible = true }: M
         // ── Transit stop circles at the start of each transit leg ─────
         selectedJourney.legs.forEach((leg) => {
           if (leg.mode === "cycle" || leg.fromLat == null) return;
-          const color = getLegColor(leg.mode, leg.lineId);
+          const color = getLegColor(leg.mode, leg.lineId, leg.lineName);
           const m = new maplibregl.Marker({ element: makeStopMarkerEl(color) })
             .setLngLat([leg.fromLon!, leg.fromLat])
             .addTo(map);
@@ -233,7 +234,7 @@ export function Map({ fromPlace, toPlace, selectedJourney, isVisible = true }: M
           .reverse()
           .find((l) => l.mode !== "cycle");
         if (lastTransit?.toLat != null) {
-          const color = getLegColor(lastTransit.mode, lastTransit.lineId);
+          const color = getLegColor(lastTransit.mode, lastTransit.lineId, lastTransit.lineName);
           const m = new maplibregl.Marker({ element: makeStopMarkerEl(color) })
             .setLngLat([lastTransit.toLon!, lastTransit.toLat])
             .addTo(map);

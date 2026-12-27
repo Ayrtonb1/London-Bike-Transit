@@ -1106,6 +1106,7 @@ async function findLockBikeJourneys(
   fromLabel: string,
   toLabel: string,
   planningTime?: PlanningTime,
+  onDirectResults?: (journeys: Journey[]) => void,
 ): Promise<Journey[]> {
   const ALL_MODES =
     "tube,bus,national-rail,overground,elizabeth-line,dlr,walking,river-bus";
@@ -1123,7 +1124,10 @@ async function findLockBikeJourneys(
       .map((j) => ensureInitialCycleLeg(j, fromLat, fromLon, fromLabel))
       // Only keep journeys that actually involve cycling (have a cycle leg)
       .filter((j) => j.legs.some((l) => l.mode === "cycle"))
-  );
+  ).then((journeys) => {
+    onDirectResults?.(journeys);
+    return journeys;
+  });
 
   // Strategy B: stop-based — targets stations 500 m–5000 m away for longer
   // initial cycling legs that unlock better (currently bike-restricted) transit.
@@ -1398,40 +1402,44 @@ export async function planRoute(
   toName?: string,
   planningTime?: PlanningTime,
   lockBike = false,
+  onProgress?: (results: RouteResponse) => void,
 ): Promise<RouteResponse> {
   const fromLabel = fromName ?? `${fromLat}, ${fromLon}`;
   const toLabel = toName ?? `${toLat}, ${toLon}`;
 
-  // ── Lock-bike fast path ─────────────────────────────────────────────────
-  // Cycle to a nearby station, lock the bike, take ANY transit to destination.
-  // No bike-rules filtering — the bike stays at the origin station.
-  if (lockBike) {
-    const lockBikeJourneys = await findLockBikeJourneys(
-      fromLat, fromLon, toLat, toLon, fromLabel, toLabel, planningTime
-    );
-    const cycleOnly = synthesisCycleJourney(fromLat, fromLon, toLat, toLon, fromLabel, toLabel);
-    const cycleOnlyMinutes = cycleOnly.totalDurationMinutes;
+  const cycleOnly = synthesisCycleJourney(fromLat, fromLon, toLat, toLon, fromLabel, toLabel);
+  onProgress?.({
+    journeys: [{ ...cycleOnly, id: journeySignature(cycleOnly) }],
+    fromName: fromLabel,
+    toName: toLabel,
+    filteredCount: 0,
+    cycleOnlyMinutes: cycleOnly.totalDurationMinutes,
+  });
 
-    function journeyScoreLock(j: Journey): number {
-      if (j.summary === "Cycle only") return Infinity;
-      const transitLegs = j.legs.filter((l) => l.mode !== "cycle" && l.mode !== "walking").length;
-      const changesPenalty = Math.max(0, transitLegs - 1) * 8;
-      return j.totalDurationMinutes + changesPenalty;
+  if (lockBike) {
+    function rankLockBikeJourneys(candidates: Journey[]): RouteResponse {
+      const score = (journey: Journey) => {
+        const transitLegs = journey.legs.filter((leg) => leg.mode !== "cycle" && leg.mode !== "walking").length;
+        return journey.totalDurationMinutes + Math.max(0, transitLegs - 1) * 8;
+      };
+      const ranked = deduplicateJourneys(candidates)
+        .filter((journey) => journeySignature(journey) !== "__cycle_only__")
+        .sort((a, b) => score(a) - score(b));
+      ranked.push(cycleOnly);
+      return {
+        journeys: ranked.slice(0, 5).map((journey) => ({ ...journey, id: journeySignature(journey) })),
+        fromName: fromLabel,
+        toName: toLabel,
+        filteredCount: 0,
+        cycleOnlyMinutes: cycleOnly.totalDurationMinutes,
+      };
     }
 
-    const deduped = deduplicateJourneys(lockBikeJourneys).sort(
-      (a, b) => journeyScoreLock(a) - journeyScoreLock(b)
+    const candidates = await findLockBikeJourneys(
+      fromLat, fromLon, toLat, toLon, fromLabel, toLabel, planningTime,
+      (direct) => onProgress?.(rankLockBikeJourneys(direct)),
     );
-    deduped.push(cycleOnly);
-
-    const journeys = deduped.slice(0, 5).map((j, i) => ({ ...j, id: `journey-${i}` }));
-    return {
-      journeys,
-      fromName: fromLabel,
-      toName: toLabel,
-      filteredCount: 0,
-      cycleOnlyMinutes,
-    };
+    return rankLockBikeJourneys(candidates);
   }
 
   // Use the planned date for peak status and viability checks
@@ -1467,26 +1475,20 @@ export async function planRoute(
   // via the direct SURFACE_BIKE_MODES plan below which forces TfL to route on
   // surface-only transit (Overground/NR/DLR/Elizabeth) and naturally picks up
   // longer walking legs that buildJourney converts to cycling legs.
-  const [
-    allResults,
-    bikeFriendlyResults,
-    surfaceResults,
-    nearbyDestStops,
-    nearbyOriginStops,
-  ] = await Promise.all([
-    // Standard TfL routing (full mode set)
-    fetchTflJourneys(buildTflUrl(fromLat, fromLon, toLat, toLon, ALL_MODES, planningTime), 0),
-    // Bike-friendly routing (no bus; TfL adds walks → we convert to cycling)
-    fetchTflJourneys(buildTflUrl(fromLat, fromLon, toLat, toLon, BIKE_FRIENDLY_MODES, planningTime), 100),
-    // Surface-only routing (no tube): forces TfL to use Overground / NR / DLR.
-    // Picks up routes like cycle→Overground→cycle that require a longer initial
-    // cycling leg (e.g. N19 → H&I for the Windrush line) that the radius-capped
-    // StopPoint search would never discover.
-    fetchTflJourneys(buildTflUrl(fromLat, fromLon, toLat, toLon, SURFACE_BIKE_MODES, planningTime), 0),
-    // Viable stops near DESTINATION (for "transit then final-cycle" appending).
-    // Radius capped at 3000m — TfL's StopPoint API reliably fails above this.
+  const directCandidates: Journey[][] = [[], [], []];
+  const directPromise = Promise.all(
+    [ALL_MODES, BIKE_FRIENDLY_MODES, SURFACE_BIKE_MODES].map(async (modes, index) => {
+      directCandidates[index] = await fetchTflJourneys(
+        buildTflUrl(fromLat, fromLon, toLat, toLon, modes, planningTime), index * 100,
+      );
+      if (directCandidates[index].length > 0) {
+        onProgress?.(rankBikeJourneys(directCandidates.flat(), checkDate, cycleOnly, fromLabel, toLabel));
+      }
+      return directCandidates[index];
+    }),
+  );
+  const [nearbyDestStops, nearbyOriginStops] = await Promise.all([
     findNearbyViableStops(toLat, toLon, 3000, isPeak, checkDate),
-    // Viable stops near ORIGIN (for "initial-cycle then transit" prepending).
     findNearbyViableStops(fromLat, fromLon, 3000, isPeak, checkDate),
   ]);
 
@@ -1512,7 +1514,7 @@ export async function planRoute(
     ),
   ];
 
-  const [singleTransitJourneys, midCycleTransferJourneys, viaDestStopJourneys, viaOriginStopJourneys] = await Promise.all([
+  const [singleTransitJourneys, midCycleTransferJourneys, viaDestStopJourneys, viaOriginStopJourneys, directResults] = await Promise.all([
     // Best "cycle → 1 transit leg → cycle" (passes pre-fetched stops to skip
     // the duplicate StopPoint API calls it would otherwise make).
     findMaxSingleTransitJourneys(
@@ -1560,19 +1562,28 @@ export async function planRoute(
         );
       })
     ).then((r) => r.flat()),
+    directPromise,
   ]);
 
   // ── Phase 3: pool, filter, deduplicate, sort ──────────────────────────────
   const allCandidates = [
-    ...allResults,
-    ...bikeFriendlyResults,
-    ...surfaceResults,
+    ...directResults.flat(),
     ...viaDestStopJourneys,
     ...viaOriginStopJourneys,
     ...singleTransitJourneys,
     ...midCycleTransferJourneys,
   ];
 
+  return rankBikeJourneys(allCandidates, checkDate, cycleOnly, fromLabel, toLabel);
+}
+
+function rankBikeJourneys(
+  allCandidates: Journey[],
+  checkDate: Date,
+  cycleOnly: Journey,
+  fromLabel: string,
+  toLabel: string,
+): RouteResponse {
   const totalCount = allCandidates.length;
   const viable = allCandidates.filter((j) => isJourneyViableNow(j.legs, checkDate));
 
@@ -1607,14 +1618,14 @@ export async function planRoute(
   const existingCycleOnly = deduped.find((j) => j.summary === "Cycle only");
   const cycleOnlyJourney =
     existingCycleOnly ??
-    synthesisCycleJourney(fromLat, fromLon, toLat, toLon, fromLabel, toLabel);
+    cycleOnly;
   const cycleOnlyMinutes = cycleOnlyJourney.totalDurationMinutes;
 
   if (!existingCycleOnly) {
     deduped.push(cycleOnlyJourney);
   }
 
-  const journeys = deduped.slice(0, 5).map((j, i) => ({ ...j, id: `journey-${i}` }));
+  const journeys = deduped.slice(0, 5).map((j) => ({ ...j, id: journeySignature(j) }));
 
   return {
     journeys,

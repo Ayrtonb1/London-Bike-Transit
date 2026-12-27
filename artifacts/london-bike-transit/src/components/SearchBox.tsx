@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useState, useRef, useEffect } from "react";
 import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -13,30 +14,15 @@ interface SearchBoxProps {
 export function SearchBox({ placeholder, onSelect, value }: SearchBoxProps) {
   const [query, setQuery] = useState(value?.name || "");
   const [isOpen, setIsOpen] = useState(false);
-  const [places, setPlaces] = useState<Place[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const debouncedQuery = useDebounce(query, 250);
+  const debouncedQuery = useDebounce(query.trim(), 200);
   const wrapperRef = useRef<HTMLDivElement>(null);
-
-  const doSearch = useCallback(async (q: string) => {
-    if (q.length < 2) {
-      setPlaces([]);
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const results = await searchPlaces(q);
-      setPlaces(results);
-    } catch {
-      setPlaces([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    doSearch(debouncedQuery);
-  }, [debouncedQuery, doSearch]);
+  const { data: places = [], isFetching } = useQuery({
+    queryKey: ["place-search", debouncedQuery],
+    queryFn: () => searchPlaces(debouncedQuery),
+    enabled: isOpen && debouncedQuery.length >= 2,
+    staleTime: 5 * 60 * 1000,
+  });
+  const isLoading = query.trim() !== debouncedQuery || isFetching;
 
   useEffect(() => {
     if (value) {
@@ -71,7 +57,7 @@ export function SearchBox({ placeholder, onSelect, value }: SearchBoxProps) {
         />
       </div>
 
-      {isOpen && debouncedQuery.length >= 2 && (
+      {isOpen && query.trim().length >= 2 && (
         <div className="absolute z-50 w-full mt-1 bg-card border border-border rounded-lg shadow-xl max-h-60 overflow-y-auto">
           {isLoading ? (
             <div className="p-4 text-sm text-muted-foreground text-center">Searching...</div>

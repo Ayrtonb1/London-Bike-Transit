@@ -1,3 +1,4 @@
+import { getOvergroundColor } from "@/lib/overgroundColors";
 import { Bike, Train, Bus, TrainFront, Zap, AlertTriangle, CheckCircle2, XCircle, Info, Footprints } from "lucide-react";
 import type { Journey } from "@/lib/transit";
 import { getBikeRestriction } from "@/lib/bikeRules";
@@ -42,11 +43,11 @@ function getModeIcon(mode: string) {
   }
 }
 
-function getModeColor(mode: string, lineId?: string): string {
+function getModeColor(mode: string, lineId?: string, lineName?: string): string {
   if (mode === "cycle") return "#16a34a";
   if (mode === "tube" && lineId && TUBE_COLORS[lineId]) return TUBE_COLORS[lineId];
   if (mode === "bus") return "#dc2626";
-  if (mode === "overground") return "#ea580c";
+  if (mode === "overground") return getOvergroundColor(lineId, lineName);
   if (mode === "elizabeth-line") return "#9333ea";
   if (mode === "dlr") return "#0d9488";
   if (mode === "national-rail") return "#57534e";
@@ -176,7 +177,7 @@ export function JourneyCard({ journey, isSelected, onClick, cycleOnlyMinutes }: 
                 className={`flex items-center justify-center w-7 h-7 rounded-full text-white shadow-sm ${
                   leg.isSubstituted ? "ring-2 ring-green-500 ring-offset-1 ring-offset-background" : ""
                 }`}
-                style={{ backgroundColor: getModeColor(leg.mode, leg.lineId) }}
+                style={{ backgroundColor: getModeColor(leg.mode, leg.lineId, leg.lineName) }}
                 title={leg.instruction}
               >
                 {getModeIcon(leg.mode)}
@@ -209,7 +210,7 @@ export function JourneyCard({ journey, isSelected, onClick, cycleOnlyMinutes }: 
                 >
                   <div
                     className="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-white mt-0.5"
-                    style={{ backgroundColor: getModeColor(leg.mode, leg.lineId) }}
+                    style={{ backgroundColor: getModeColor(leg.mode, leg.lineId, leg.lineName) }}
                   >
                     {getModeIcon(leg.mode)}
                   </div>

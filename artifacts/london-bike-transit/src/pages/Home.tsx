@@ -11,6 +11,7 @@ import {
   type Place,
   type Journey,
   type PlanningTime,
+  type RouteResponse,
 } from "@/lib/transit";
 import { getPeakStatus } from "@/lib/bikeRules";
 import { Bike, MapPin, Clock, AlertTriangle, Navigation, ChevronLeft, ArrowDownUp, LocateFixed, Loader2, Lock, Info } from "lucide-react";
@@ -65,15 +66,18 @@ export default function Home() {
 
   const shouldPlanRoute = !!fromPlace && !!toPlace;
 
-  const { data: routeData, isLoading: isRouting } = useQuery({
-    queryKey: [
-      "plan-route-v2",
-      fromPlace?.lat, fromPlace?.lon,
-      toPlace?.lat, toPlace?.lon,
-      timeMode, planDate, planTime,
-      lockBike,
-    ],
-    queryFn: () =>
+  const routeQueryKey = [
+    "plan-route-v2",
+    fromPlace?.lat, fromPlace?.lon,
+    toPlace?.lat, toPlace?.lon,
+    timeMode, planDate, planTime,
+    lockBike,
+  ];
+  const requestKey = JSON.stringify(routeQueryKey);
+  const [progress, setProgress] = useState<{ key: string; data: RouteResponse }>();
+  const { data: completeRoutes, isLoading: isRouting } = useQuery({
+    queryKey: routeQueryKey,
+    queryFn: ({ signal }) =>
       planRoute(
         fromPlace!.lat,
         fromPlace!.lon,
@@ -83,21 +87,23 @@ export default function Home() {
         toPlace!.name,
         planningTime,
         lockBike,
+        (data) => {
+          if (!signal.aborted) setProgress({ key: requestKey, data });
+        },
       ),
     enabled: shouldPlanRoute,
     staleTime: timeMode === "now" ? 2 * 60 * 1000 : 10 * 60 * 1000,
   });
+  const routeData = completeRoutes ?? (isRouting && progress?.key === requestKey ? progress.data : undefined);
 
   useEffect(() => {
-    if (routeData?.journeys?.length) {
-      setSelectedJourneyId(routeData.journeys[0].id);
-      setMobileTab("routes"); // return to route list when new results arrive
-      // Native iOS: gentle success buzz when new viable routes arrive.
-      void hapticSuccess();
-    } else {
-      setSelectedJourneyId(null);
-    }
-  }, [routeData]);
+    setSelectedJourneyId(null);
+    setMobileTab("routes");
+  }, [requestKey]);
+
+  useEffect(() => {
+    if (completeRoutes?.journeys.length) void hapticSuccess();
+  }, [completeRoutes]);
 
   // ── "Use my current location" ───────────────────────────────────────────
   // On iOS this triggers the native CoreLocation permission prompt; on the
@@ -126,7 +132,7 @@ export default function Home() {
   }
 
   const selectedJourney: Journey | null =
-    routeData?.journeys?.find((j) => j.id === selectedJourneyId) ?? null;
+    routeData?.journeys.find((j) => j.id === selectedJourneyId) ?? routeData?.journeys[0] ?? null;
 
   // Baseline for the "X min vs cycling" badge — returned directly from planRoute
   // so it's always available even if the cycle-only card falls outside the top 5.
@@ -415,7 +421,7 @@ export default function Home() {
             )}
 
             {/* Loading skeleton */}
-            {isRouting && (
+            {isRouting && !routeData && (
               <div className="space-y-3">
                 {[1, 2, 3].map((i) => (
                   <div key={i} className="animate-pulse flex flex-col gap-3 p-4 rounded-xl border border-border bg-card">
@@ -428,7 +434,7 @@ export default function Home() {
             )}
 
             {/* Route results */}
-            {routeData?.journeys && !isRouting && (
+            {routeData?.journeys && (
               <div className="space-y-3">
                 {routeData.journeys.length === 0 ? (
                   <div className="text-center text-muted-foreground py-6 border border-border rounded-xl bg-card px-4">
@@ -453,14 +459,14 @@ export default function Home() {
                         Route options
                       </h2>
                       <span className="text-xs text-muted-foreground">
-                        {routeData.journeys.length} option{routeData.journeys.length !== 1 ? "s" : ""}
+                        {isRouting ? "Finding more routes…" : `${routeData.journeys.length} option${routeData.journeys.length !== 1 ? "s" : ""}`}
                       </span>
                     </div>
                     {/* Explain why only cycling is shown when transit routes were filtered */}
                     {(() => {
                       const hasOnlyCycling = routeData.journeys.every(j => j.summary === "Cycle only");
                       const filtered = routeData.filteredCount ?? 0;
-                      if (hasOnlyCycling && filtered > 0 && !lockBike) {
+                      if (!isRouting && hasOnlyCycling && filtered > 0 && !lockBike) {
                         return (
                           <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-800 leading-relaxed">
                             <strong>{filtered} transit route{filtered !== 1 ? "s" : ""} found</strong> but {filtered === 1 ? "it uses" : "they use"} lines that don't allow bikes{displayPeakStatus.isPeak ? ` during peak hours` : ""}.
@@ -474,7 +480,7 @@ export default function Home() {
                       <JourneyCard
                         key={journey.id}
                         journey={journey}
-                        isSelected={selectedJourneyId === journey.id}
+                        isSelected={selectedJourney?.id === journey.id}
                         cycleOnlyMinutes={cycleOnlyMinutes}
                         onClick={() => {
                           void hapticTap();
