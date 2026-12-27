@@ -3,6 +3,8 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Journey, Place } from "@/lib/transit";
 
+const RAIL_MODES = new Set(["tube", "national-rail", "overground", "elizabeth-line", "dlr"]);
+
 const TUBE_COLORS: Record<string, string> = {
   bakerloo: "#B36305",
   central: "#E32017",
@@ -130,50 +132,53 @@ export function Map({ fromPlace, toPlace, selectedJourney, isVisible = true }: M
       // Clear previous route layers + sources
       for (const id of routeLayerIdsRef.current) {
         if (map.getLayer(id)) map.removeLayer(id);
+      }
+      for (const id of routeLayerIdsRef.current) {
         const sourceId = id.replace(/-casing$|-line$/, "-src");
         if (map.getSource(sourceId)) map.removeSource(sourceId);
       }
       routeLayerIdsRef.current = [];
 
+      const routeCoords: [number, number][] = [];
+
       // ── Polylines for route legs ──────────────────────────────────────
       if (selectedJourney) {
         selectedJourney.legs.forEach((leg, i) => {
-          if (leg.fromLat == null || leg.toLat == null) return;
+          if (leg.fromLat == null || leg.fromLon == null || leg.toLat == null || leg.toLon == null) return;
           const color = getLegColor(leg.mode, leg.lineId);
           const isCycle = leg.mode === "cycle";
           const sourceId = `route-${i}-src`;
           const casingId = `route-${i}-casing`;
           const lineId = `route-${i}-line`;
 
-          // For cycle legs with a real road-following polyline (fetched from
-          // TfL's cycle routing), draw the actual path. Otherwise (transit
-          // legs, or cycle legs whose polyline hasn't been fetched yet) draw
-          // a straight schematic line between the endpoints. Tube polylines
-          // are intentionally skipped — they follow tunnel geometry which
-          // produces visual spaghetti, esp. on the Elizabeth line.
-          // NB: leg.polyline is [[lat, lon], ...]; GeoJSON needs [lon, lat].
-          //
-          // When a cycle polyline was fetched for only part of the leg (e.g.
-          // the leg was later merged with a walk-to-destination that has no
-          // polyline), the raw polyline stops at the intermediate station
-          // rather than the final destination. We always append the leg's
-          // actual destination so the line reaches the right endpoint.
+          const isRail = RAIL_MODES.has(leg.mode);
+          // TfL sends [lat, lon] pairs. GeoJSON uses [lon, lat].
+          const path = (isCycle || isRail ? leg.polyline ?? [] : [])
+            .filter(([lat, lon]) => Number.isFinite(lat) && Number.isFinite(lon));
+          const start: [number, number] = [leg.fromLon, leg.fromLat];
+          const end: [number, number] = [leg.toLon, leg.toLat];
           let coordinates: [number, number][];
-          if (isCycle && leg.polyline && leg.polyline.length >= 2) {
-            coordinates = leg.polyline.map(([lat, lon]) => [lon, lat]);
-            // Ensure the line reaches the true destination (not just where
-            // the polyline data ends, which may be a midpoint station).
-            const dest: [number, number] = [leg.toLon!, leg.toLat!];
-            const last = coordinates[coordinates.length - 1];
-            if (Math.abs(last[0] - dest[0]) > 0.0001 || Math.abs(last[1] - dest[1]) > 0.0001) {
-              coordinates = [...coordinates, dest];
+          if (path.length >= 2) {
+            coordinates = path.map(([lat, lon]) => [lon, lat]);
+            if (isCycle) {
+              // A fetched cycle path may stop short when two legs were merged.
+              const [lon, lat] = coordinates[coordinates.length - 1];
+              if (Math.abs(lon - end[0]) > 0.0001 || Math.abs(lat - end[1]) > 0.0001) {
+                coordinates.push(end);
+              }
             }
           } else {
-            coordinates = [
-              [leg.fromLon!, leg.fromLat!],
-              [leg.toLon!, leg.toLat!],
-            ];
+            const stops = isRail ? leg.stopPoints ?? [] : [];
+            coordinates = [start];
+            for (const { lat, lon } of stops) {
+              // TfL stops without coordinates are represented by zeroes.
+              if (Number.isFinite(lat) && Number.isFinite(lon) && !(lat === 0 && lon === 0)) {
+                coordinates.push([lon, lat]);
+              }
+            }
+            coordinates.push(end);
           }
+          for (const coordinate of coordinates) routeCoords.push(coordinate);
 
           map.addSource(sourceId, {
             type: "geojson",
@@ -255,7 +260,7 @@ export function Map({ fromPlace, toPlace, selectedJourney, isVisible = true }: M
       }
 
       // ── Auto-fit bounds ───────────────────────────────────────────────
-      const coords: [number, number][] = [];
+      const coords = routeCoords;
       if (fromPlace) coords.push([fromPlace.lon, fromPlace.lat]);
       if (toPlace) coords.push([toPlace.lon, toPlace.lat]);
       if (selectedJourney) {
@@ -280,6 +285,7 @@ export function Map({ fromPlace, toPlace, selectedJourney, isVisible = true }: M
     } else {
       map.once("load", apply);
     }
+    return () => { map.off("load", apply); };
   }, [fromPlace, toPlace, selectedJourney]);
 
   return (
