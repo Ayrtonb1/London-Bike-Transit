@@ -13,7 +13,7 @@ import {
   type PlanningTime,
 } from "@/lib/transit";
 import { getPeakStatus } from "@/lib/bikeRules";
-import { Bike, MapPin, Clock, AlertTriangle, Navigation, ChevronLeft, LocateFixed, Loader2, Lock, Info } from "lucide-react";
+import { Bike, MapPin, Clock, AlertTriangle, Navigation, ChevronLeft, ArrowDownUp, LocateFixed, Loader2, Lock, Info } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { getCurrentLocation, hapticTap, hapticSuccess } from "@/lib/native";
 
@@ -291,14 +291,33 @@ export default function Home() {
                 )}
               </button>
             </div>
-            <SearchBox
-              placeholder="Where to?"
-              value={toPlace}
-              onSelect={(place) => {
-                setToPlace(place);
-                setSelectedJourneyId(null);
-              }}
-            />
+            <div className="flex items-stretch gap-2">
+              <div className="min-w-0 flex-1">
+                <SearchBox
+                  placeholder="Where to?"
+                  value={toPlace}
+                  onSelect={(place) => {
+                    setToPlace(place);
+                    setSelectedJourneyId(null);
+                  }}
+                />
+              </div>
+              <button
+                type="button"
+                disabled={!fromPlace || !toPlace || isLocating}
+                aria-label="Swap start and destination"
+                title="Swap start and destination"
+                className="flex w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-background text-primary transition-colors hover:bg-muted active:opacity-80 disabled:opacity-50"
+                onClick={() => {
+                  void hapticTap();
+                  setFromPlace(toPlace);
+                  setToPlace(fromPlace);
+                  setSelectedJourneyId(null);
+                }}
+              >
+                <ArrowDownUp className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
           {/* Departure / arrival time picker */}
@@ -344,7 +363,7 @@ export default function Home() {
             <div className="flex items-center gap-1.5">
               <Lock className={`w-3.5 h-3.5 ${lockBike ? "text-primary" : "text-muted-foreground"}`} />
               <span className={`text-sm font-medium ${lockBike ? "text-foreground" : "text-muted-foreground"}`}>
-                Lock bike at start
+                Lock bike
               </span>
               <button
                 type="button"
@@ -358,6 +377,7 @@ export default function Home() {
             <button
               type="button"
               role="switch"
+              aria-label="Lock bike"
               aria-checked={lockBike}
               onClick={() => {
                 void hapticTap();
@@ -444,7 +464,7 @@ export default function Home() {
                         return (
                           <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-800 leading-relaxed">
                             <strong>{filtered} transit route{filtered !== 1 ? "s" : ""} found</strong> but {filtered === 1 ? "it uses" : "they use"} lines that don't allow bikes{displayPeakStatus.isPeak ? ` during peak hours` : ""}.
-                            {" "}Try <strong>Lock bike at start</strong> to use any line.
+                            {" "}Try <strong>Lock bike</strong> to use any line.
                           </div>
                         );
                       }
