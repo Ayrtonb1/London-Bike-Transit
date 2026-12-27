@@ -85,7 +85,7 @@ export interface RouteResponse {
   cycleOnlyMinutes: number;
 }
 
-const CYCLING_SPEED_M_PER_MIN = 280; // ~16.8 km/h — matches Google Maps urban cycling
+const CYCLING_SPEED_M_PER_MIN = 270; // 16.2 km/h assumed urban cycling speed
 
 function cycleDuration(distanceMeters: number): number {
   return Math.max(1, Math.round(distanceMeters / CYCLING_SPEED_M_PER_MIN));
