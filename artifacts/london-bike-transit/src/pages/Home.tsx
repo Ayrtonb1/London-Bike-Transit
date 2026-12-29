@@ -14,7 +14,7 @@ import {
   type RouteResponse,
 } from "@/lib/transit";
 import { getPeakStatus } from "@/lib/bikeRules";
-import { Bike, MapPin, Clock, AlertTriangle, Navigation, ChevronLeft, ArrowDownUp, LocateFixed, Loader2, Lock, Info } from "lucide-react";
+import { Bike, MapPin, Clock, AlertTriangle, Navigation, ChevronLeft, ArrowDownUp, LocateFixed, Loader2, Lock, Info, X } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { getCurrentLocation, hapticTap, hapticSuccess } from "@/lib/native";
 
@@ -95,6 +95,22 @@ export default function Home() {
     staleTime: timeMode === "now" ? 2 * 60 * 1000 : 10 * 60 * 1000,
   });
   const routeData = completeRoutes ?? (isRouting && progress?.key === requestKey ? progress.data : undefined);
+
+  // Opt-in browser preview for the placement. Production bundles omit the demo.
+  const previewAds = import.meta.env.DEV && new URLSearchParams(window.location.search).get("ad-preview") === "1";
+  const waitingForTransit = previewAds && isRouting &&
+    !routeData?.journeys.some((journey) =>
+      journey.legs.some((leg) => leg.mode !== "cycle" && leg.mode !== "walking"),
+    );
+  const [adReadyFor, setAdReadyFor] = useState<string>();
+  const [dismissedAdRequest, setDismissedAdRequest] = useState<string>();
+  useEffect(() => {
+    setAdReadyFor(undefined);
+    if (!waitingForTransit) return;
+    const timer = window.setTimeout(() => setAdReadyFor(requestKey), 2_000);
+    return () => window.clearTimeout(timer);
+  }, [requestKey, waitingForTransit]);
+  const showAdPreview = waitingForTransit && adReadyFor === requestKey && dismissedAdRequest !== requestKey;
 
   useEffect(() => {
     setSelectedJourneyId(null);
@@ -410,6 +426,23 @@ export default function Home() {
 
         <ScrollArea className="min-h-36 flex-1 bg-muted/25">
           <div className="space-y-4 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+            {showAdPreview && (
+              <aside aria-label="Advertisement preview" className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">Advertisement preview</p>
+                  <p className="mt-1 text-sm font-semibold">Sample sponsored card</p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Dismiss advertisement"
+                  className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                  onClick={() => setDismissedAdRequest(requestKey)}
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </aside>
+            )}
+
             {/* Bike rules reference — always visible */}
             <BikeRulesPanel />
 
